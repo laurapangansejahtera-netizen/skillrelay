@@ -155,6 +155,7 @@ render();
     }
     signIn.disabled = true;
     status.textContent = 'Menunggu izin dari Pi…';
+    let phase = 'izin Pi';
     try {
       if (!sdkReady) {
         window.Pi.init({ version: '2.0', sandbox: true });
@@ -162,19 +163,24 @@ render();
       }
       const { accessToken } = await window.Pi.authenticate(['username'], () => {});
       if (!accessToken) throw new Error('Missing token');
+      phase = 'koneksi ke server verifikasi';
       const response = await fetch('https://skillrelay-pi-auth.laurapangansejahtera.workers.dev/api/pi-user', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + accessToken },
         cache: 'no-store'
       });
-      if (!response.ok) throw new Error('Verification failed');
+      if (!response.ok) {
+        status.textContent = 'Verifikasi gagal (HTTP ' + response.status + ').';
+        return;
+      }
+      phase = 'membaca respons verifikasi';
       const { username } = await response.json();
       if (typeof username !== 'string' || !username) throw new Error('Missing verified username');
       status.textContent = 'Akun terverifikasi: @' + username;
       signIn.hidden = true;
       signOut.hidden = false;
     } catch {
-      status.textContent = 'Login Pi belum berhasil. Buka demo melalui Pi Sandbox dan coba lagi.';
+      status.textContent = 'Login belum berhasil pada tahap ' + phase + '.';
     } finally {
       signIn.disabled = false;
     }
