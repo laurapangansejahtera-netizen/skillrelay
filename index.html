@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillRelay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f0;color:#172723;font:16px system-ui,sans-serif}header{background:#112c26;color:#f9fff9;padding:32px 20px}header div,main{max-width:720px;margin:auto}h1,h2,p{margin:0 0 12px}h1{font-size:42px;letter-spacing:-2px}header p{color:#c6ded5;margin:0}main{padding:20px}.card{background:#fff;border:1px solid #dbe3dc;border-radius:16px;padding:20px;margin-bottom:14px}.bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}small{color:#3e5a50}label{display:block;margin-top:12px;font-weight:600}input,textarea,select{display:block;width:100%;padding:10px;border:1px solid #9baea4;border-radius:8px;margin-top:4px;font:inherit}button{border:0;border-radius:9px;padding:11px 15px;background:#14604b;color:white;font:inherit;font-weight:650;cursor:pointer;margin-top:10px}.secondary{background:#e4efe8;color:#173c30}.report{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:700}dt{font-weight:700}dd{margin:0 0 8px}output{display:block;margin-top:8px}
+</style>
+<header><div><h1>SkillRelay</h1><p>Uji aplikasi, laporkan temuan, dan verifikasi perbaikan.</p></div></header>
+<main>
+<section class="card"><div class="bar"><strong>Demo lokal</strong><span id="balance"></span></div><label for="role">Peran simulasi</label><select id="role"><option value="tester">Penguji</option><option value="owner">Pemberi tugas</option></select><output id="notice" role="status"></output></section>
+<section id="mission" class="card"></section>
+<section class="card"><details><summary>Siapkan pengujian di HP</summary><p>Gunakan ConvertAll untuk mengecek cara hasil konversi ditampilkan. Contoh 1e+3 merujuk pada temuan dari versi lama. Laporkan hasil yang benar-benar muncul pada versi yang dicoba.</p></details></section>
+</main>
+<script>
+const key = 'skillrelay-demo-v1';
+const labels = ['Tersedia', 'Sedang diuji', 'Menunggu tinjauan', 'Laporan diterima', 'Uji ulang tersedia', 'Menunggu konfirmasi', 'Perbaikan terverifikasi'];
+const initial = { stage: 0, owner: 80, tester: 0, language: '', report: null, fix: '', retest: null };
+const role = document.querySelector('#role');
+const mission = document.querySelector('#mission');
+const notice = document.querySelector('#notice');
+let state = { ...initial };
+try { state = JSON.parse(localStorage.getItem(key)) || state; } catch {}
+function save(message) {
+  try { localStorage.setItem(key, JSON.stringify(state)); }
+  catch { message += ' Penyimpanan browser tidak tersedia.'; }
+  render();
+  notice.textContent = message;
+}
+function addReport(title, report) {
+  if (!report) return;
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  const list = document.createElement('dl');
+  for (const [label, value] of Object.entries(report)) {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const detail = document.createElement('dd');
+    detail.className = 'report';
+    detail.textContent = value;
+    list.append(term, detail);
+  }
+  mission.append(heading, list);
+}
+function form(fields, label, onSubmit) {
+  const element = document.createElement('form');
+  for (const field of fields) {
+    const wrapper = document.createElement('label');
+    wrapper.textContent = field;
+    const input = document.createElement('textarea');
+    input.name = field;
+    input.required = true;
+    input.maxLength = 1500;
+    wrapper.append(input);
+    element.append(wrapper);
+  }
+  const button = document.createElement('button');
+  button.textContent = label;
+  element.append(button);
+  element.onsubmit = event => {
+    event.preventDefault();
+    const values = Object.fromEntries(Array.from(new FormData(element), ([name, value]) => [name, value.trim()]));
+    if (Object.values(values).some(value => !value)) {
+      notice.textContent = 'Isi semua kolom sebelum mengirim.';
+      return;
+    }
+    onSubmit(values);
+  };
+  mission.append(element);
+}
+function action(label, callback) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.onclick = callback;
+  mission.append(button);
+}
+function render() {
+  const owner = role.value === 'owner';
+  document.querySelector('#balance').textContent = (owner ? state.owner : state.tester) + ' kredit';
+  mission.innerHTML = '<small>Misi ConvertAll</small><h2>Uji konversi 1 kg ke gram</h2><p>Catat hasil di HP dan bagian yang membingungkan. Reward awal 20 kredit, termasuk jika hasilnya benar.</p>';
+  const status = document.createElement('p');
+  status.textContent = labels[state.stage] + (state.language ? ' · ' + state.language : '');
+  mission.append(status);
+  addReport('Laporan penguji', state.report);
+  if (state.fix) addReport('Catatan versi baru', { Perubahan: state.fix });
+  addReport('Hasil pengujian ulang', state.retest);
+  if (!owner && state.stage === 0) {
+    const language = document.createElement('select');
+    language.setAttribute('aria-label', 'Bahasa pengujian');
+    for (const name of ['Bahasa Indonesia', 'English']) language.add(new Option(name));
+    mission.append(language);
+    action('Ambil misi', () => {
+      state.language = language.value;
+      state.stage = 1;
+      save('Misi diambil.');
+    });
+  }
+  if (!owner && state.stage === 1) form(['Perangkat dan versi aplikasi', 'Langkah yang dicoba', 'Hasil yang diharapkan', 'Hasil yang muncul'], 'Kirim laporan', values => {
+    state.report = values;
+    state.stage = 2;
+    save('Ganti peran ke Pemberi tugas untuk meninjau.');
+  });
+  if (owner && state.stage === 2) action('Terima laporan · bayar 20 kredit', () => {
+    state.tester += 20;
+    state.stage = 3;
+    save('20 kredit dilepas dari saldo yang ditahan saat misi awal dibuka.');
+  });
+  if (owner && state.stage === 3 && state.owner >= 10) form(['Perubahan dan versi yang perlu diuji'], 'Buka uji ulang · tahan 10 kredit', values => {
+    state.fix = Object.values(values)[0];
+    state.owner -= 10;
+    state.stage = 4;
+    save('Ganti peran ke Penguji untuk menguji ulang.');
+  });
+  if (!owner && state.stage === 4) form(['Hasil pada versi terbaru'], 'Kirim hasil uji ulang', values => {
+    state.retest = values;
+    state.stage = 5;
+    save('Hasil siap ditinjau pemberi tugas.');
+  });
+  if (owner && state.stage === 5) {
+    const finish = verified => {
+      state.tester += 10;
+      state.stage = verified ? 6 : 3;
+      save(verified ? 'Perbaikan terverifikasi. Penguji mendapat 10 kredit.' : 'Penguji mendapat 10 kredit. Uji ulang baru bisa dibuka setelah masalah diperbaiki.');
+    };
+    action('Konfirmasi perbaikan · bayar 10 kredit', () => finish(true));
+    action('Masih bermasalah · bayar 10 kredit', () => finish(false));
+  }
+  if (state.stage === 6 || (state.stage === 3 && state.owner < 10)) action('Ulangi simulasi', () => {
+    state = { ...initial };
+    role.value = 'tester';
+    save('Mulai kembali dari misi awal.');
+  });
+}
+role.onchange = () => { notice.textContent = ''; render(); };
+render();
+</script>
+</html>
